@@ -12,15 +12,24 @@ use Illuminate\Support\Str;
 
 class ProductController extends Controller
 {
+
     public function index(Request $request)
     {
         $user = $request->user();
 
-        $query = Product::with('category');
+        $query = Product::with(['category', 'outlet']);
 
-        // Admin pusat bisa melihat semua outlet
+        // Admin outlet hanya melihat produk outlet miliknya
         if ($user->role->name !== 'admin_pusat') {
             $query->where('outlet_id', $user->outlet_id);
+        }
+
+        // Admin pusat dapat memfilter berdasarkan outlet
+        if (
+            $user->role->name === 'admin_pusat' &&
+            $request->filled('outlet_id')
+        ) {
+            $query->where('outlet_id', $request->outlet_id);
         }
 
         // Filter kategori
@@ -30,15 +39,20 @@ class ProductController extends Controller
 
         // Pencarian produk
         if ($request->filled('keyword')) {
-            $query->where('name', 'like', '%' . $request->keyword . '%');
+            $query->where(
+                'name',
+                'like',
+                '%' . $request->keyword . '%'
+            );
         }
 
-        $limit = $request->input('limit', 10);
+        $limit = $request->input('limit', 8);
 
         $products = $query->paginate($limit);
 
         return ProductResource::collection($products);
     }
+
 
     public function store(Request $request)
     {
