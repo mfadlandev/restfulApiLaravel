@@ -33,6 +33,6 @@ class Outlet extends Model
     // Outlet memiliki banyak transaksi
     public function transactions()
     {
-        return $this->hasMany(Transaction::class);
+        return $this->hasMany(Transaction::class, 'outlet_id');
     }
 }
