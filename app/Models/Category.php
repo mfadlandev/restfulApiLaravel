@@ -15,11 +15,19 @@ class Category extends Model
 
     public function outlet()
     {
-        return $this->belongsTo(Outlet::class);
+        return $this->belongsTo(
+            Outlet::class,
+            'outlet_id',
+            'id'
+        );
     }
 
     public function products()
     {
-        return $this->hasMany(Product::class);
+        return $this->hasMany(
+            Product::class,
+            'category_id',
+            'category_id'
+        );
     }
 }
