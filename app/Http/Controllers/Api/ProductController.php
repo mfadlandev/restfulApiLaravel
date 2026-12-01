@@ -42,52 +42,59 @@ class ProductController extends Controller
 
     public function store(Request $request)
     {
-        $user = $request->user();
+        $user = auth()->user();
 
+        // Validasi data produk
         $validated = $request->validate([
-            'outlet_id' => 'required|exists:outlets,id',
             'name' => 'required|string|max:150',
             'description' => 'nullable|string',
-            'category_id' => 'required|exists:categories,category_id',
             'price' => 'required|numeric|min:0',
             'stock' => 'required|integer|min:0',
-            'img' => 'nullable|image|mimes:jpg,jpeg,png|max:2048',
+            'category_id' => 'required|exists:categories,category_id',
+            'img' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
         ]);
 
-        // Admin outlet hanya boleh membuat produk di outlet sendiri
-        if ($user->role->name !== 'admin_pusat') {
-            $validated['outlet_id'] = $user->outlet_id;
+        // Tentukan outlet produk
+        if ($user->role->name === 'admin_pusat') {
+            // Admin pusat wajib memilih outlet
+            $request->validate([
+                'outlet_id' => 'required|exists:outlets,id',
+            ]);
+
+            $outletId = $request->outlet_id;
+        } else {
+            // Admin outlet otomatis memakai outlet miliknya
+            $outletId = $user->outlet_id;
         }
 
-        // Pastikan kategori berasal dari outlet yang sama
-        $category = Category::where(
-            'category_id',
-            $validated['category_id']
-        )->where('outlet_id', $validated['outlet_id'])->firstOrFail();
+        // Pastikan kategori berasal dari outlet yang sesuai
+        $category = Category::where('category_id', $validated['category_id'])
+            ->where('outlet_id', $outletId)
+            ->first();
 
-        $path = null;
+        if (!$category) {
+            return response()->json([
+                'message' => 'Kategori tidak ditemukan pada outlet tersebut.',
+            ], 422);
+        }
 
+        // Upload gambar jika ada
         if ($request->hasFile('img')) {
-            $path = $request->file('img')->store('products', 'public');
+            $validated['img'] = $request->file('img')
+                ->store('products', 'public');
         }
 
-        $slug = Str::slug($validated['name']);
+        // Tambahkan outlet dan slug
+        $validated['outlet_id'] = $outletId;
+        $validated['slug'] = $outletId . '-' . Str::slug($validated['name']);
 
-        // Slug unik per outlet
-        $slug = $slug . '-' . $validated['outlet_id'] . '-' . Str::random(5);
+        // Simpan produk
+        $product = Product::create($validated);
 
-        $product = Product::create([
-            'outlet_id' => $validated['outlet_id'],
-            'name' => $validated['name'],
-            'description' => $validated['description'] ?? null,
-            'category_id' => $category->category_id,
-            'price' => $validated['price'],
-            'stock' => $validated['stock'],
-            'img' => $path,
-            'slug' => $slug,
-        ]);
-
-        return new ProductResource($product->load('category'));
+        return response()->json([
+            'message' => 'Produk berhasil ditambahkan.',
+            'data' => new ProductResource($product),
+        ], 201);
     }
 
     public function show(Request $request, string $id)
