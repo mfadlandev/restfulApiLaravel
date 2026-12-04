@@ -8,6 +8,18 @@ use Illuminate\Http\Request;
 
 class CategoryController extends Controller
 {
+
+    // public function __construct(Request $request)
+    // {
+
+    //     $user = $request->user();
+
+    //     $query = Category::query();
+    //     if ($user->role->name !== 'admin_pusat') {
+    //         $query->where('outlet_id', $user->outlet_id);
+    //     }
+    // }
+
     public function index(Request $request)
     {
         $user = $request->user();
