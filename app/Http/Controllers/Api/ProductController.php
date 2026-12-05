@@ -126,6 +126,8 @@ class ProductController extends Controller
         return new ProductResource($product);
     }
 
+
+
     public function update(Request $request, string $id)
     {
         $user = $request->user();
@@ -144,13 +146,30 @@ class ProductController extends Controller
             'category_id' => 'required|exists:categories,category_id',
             'price' => 'required|numeric|min:0',
             'stock' => 'required|integer|min:0',
-            'img' => 'nullable|image|mimes:jpg,jpeg,png|max:2048',
+            'img' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
         ]);
 
-        // Kategori harus berasal dari outlet produk
-        Category::where('category_id', $validated['category_id'])
-            ->where('outlet_id', $product->outlet_id)
-            ->firstOrFail();
+        // Tentukan outlet tujuan produk
+        if ($user->role->name === 'admin_pusat') {
+            $request->validate([
+                'outlet_id' => 'required|exists:outlets,id',
+            ]);
+
+            $outletId = $request->outlet_id;
+        } else {
+            $outletId = $user->outlet_id;
+        }
+
+        // Pastikan kategori berasal dari outlet tujuan
+        $category = Category::where('category_id', $validated['category_id'])
+            ->where('outlet_id', $outletId)
+            ->first();
+
+        if (!$category) {
+            return response()->json([
+                'message' => 'Kategori tidak ditemukan pada outlet tujuan.',
+            ], 422);
+        }
 
         $path = $product->img;
 
@@ -165,14 +184,18 @@ class ProductController extends Controller
         $product->update([
             'name' => $validated['name'],
             'description' => $validated['description'] ?? null,
+            'outlet_id' => $outletId,
             'category_id' => $validated['category_id'],
             'price' => $validated['price'],
             'stock' => $validated['stock'],
             'img' => $path,
+            'slug' => $outletId . '-' . Str::slug($validated['name']),
         ]);
 
-        return new ProductResource($product->load('category'));
+        return new ProductResource($product->load(['category', 'outlet']));
     }
+
+
 
     public function destroy(Request $request, string $id)
     {
