@@ -1,11 +1,12 @@
 <?php
 
+use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\OutletController;
 use App\Http\Controllers\Api\ProductController;
+use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\TransactionController;
 use App\Http\Controllers\AuthController;
-use App\Http\Middleware\CheckRole;
 use Illuminate\Support\Facades\Route;
 
 
@@ -13,15 +14,22 @@ use Illuminate\Support\Facades\Route;
 Route::post('/login', [AuthController::class, 'login']);
 Route::post('/register', [AuthController::class, 'register']);
 
-Route::middleware([
-    'auth:sanctum',
-    CheckRole::class . ':admin_pusat',
-])->group(function () {
-    Route::apiResource('outlets', OutletController::class);
-});
+// Route::middleware([
+//     'auth:sanctum',
+//     CheckRole::class . ':admin_pusat',
+// ])->group(function () {
+//     Route::apiResource('outlets', OutletController::class);
+// });
+
+Route::middleware(['auth:sanctum', 'role:admin_pusat'])
+    ->apiResource('outlets', OutletController::class);
+
+Route::middleware(['auth:sanctum', 'role:admin_pusat'])
+    ->apiResource('accounts', AccountController::class);
 
 // PROTECTED ROUTES
 Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/roles', [RoleController::class, 'index']);
 
     // Authentication
     Route::get('/user', [AuthController::class, 'profile']);
@@ -54,5 +62,6 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('/categories/{category}', [CategoryController::class, 'update']);
         Route::patch('/categories/{category}', [CategoryController::class, 'update']);
         Route::delete('/categories/{category}', [CategoryController::class, 'destroy']);
+
     });
 });
