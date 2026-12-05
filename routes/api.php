@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\CategoryController;
+use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\OutletController;
 use App\Http\Controllers\Api\ProductController;
 use App\Http\Controllers\Api\RoleController;
@@ -31,6 +32,8 @@ Route::middleware(['auth:sanctum', 'role:admin_pusat'])
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/roles', [RoleController::class, 'index']);
 
+    Route::get('/dashboard/summary', [DashboardController::class, 'summary']);
+    
     // Authentication
     Route::get('/user', [AuthController::class, 'profile']);
     Route::get('/profile', [AuthController::class, 'profile']);
