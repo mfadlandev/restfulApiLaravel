@@ -34,7 +34,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/roles', [RoleController::class, 'index']);
 
     Route::get('/dashboard/summary', [DashboardController::class, 'summary']);
-    
+
+    Route::post('/vouchers/validate', [VoucherController::class, 'validateVoucher']);
+
     // Authentication
     Route::get('/user', [AuthController::class, 'profile']);
     Route::get('/profile', [AuthController::class, 'profile']);
@@ -68,6 +70,5 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::delete('/categories/{category}', [CategoryController::class, 'destroy']);
 
         Route::apiResource('vouchers', VoucherController::class);
-
     });
 });

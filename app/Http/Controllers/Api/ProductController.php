@@ -174,10 +174,16 @@ class ProductController extends Controller
         $path = $product->img;
 
         if ($request->hasFile('img')) {
-            if ($product->img) {
+
+            // Hapus gambar lama jika memang ada
+            if (
+                $product->img &&
+                Storage::disk('public')->exists($product->img)
+            ) {
                 Storage::disk('public')->delete($product->img);
             }
 
+            // Simpan gambar baru
             $path = $request->file('img')->store('products', 'public');
         }
 
@@ -216,7 +222,11 @@ class ProductController extends Controller
             ], 422);
         }
 
-        if ($product->img) {
+        // Hapus gambar produk dari storage
+        if (
+            $product->img &&
+            Storage::disk('public')->exists($product->img)
+        ) {
             Storage::disk('public')->delete($product->img);
         }
 

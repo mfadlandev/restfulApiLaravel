@@ -200,4 +200,81 @@ class VoucherController extends Controller
             'message' => 'Voucher berhasil dihapus',
         ]);
     }
+
+
+    public function validateVoucher(Request $request)
+    {
+        $data = $request->validate([
+            'code' => ['required', 'string'],
+            'subtotal' => ['required', 'numeric', 'min:0'],
+        ]);
+
+        $user = $request->user();
+        $code = strtoupper(trim($data['code']));
+        $subtotal = (float) $data['subtotal'];
+
+        $voucher = Voucher::where('code', $code)
+            ->where('is_active', true)
+            ->where(function ($query) use ($user) {
+                $query->whereNull('outlet_id')
+                    ->orWhere('outlet_id', $user->outlet_id);
+            })
+            ->first();
+
+        if (!$voucher) {
+            return response()->json([
+                'message' => 'Kode voucher tidak ditemukan atau tidak berlaku untuk outlet ini.',
+            ], 422);
+        }
+
+        if ($voucher->starts_at && now()->lt($voucher->starts_at)) {
+            return response()->json([
+                'message' => 'Voucher belum mulai berlaku.',
+            ], 422);
+        }
+
+        if ($voucher->ends_at && now()->gt($voucher->ends_at)) {
+            return response()->json([
+                'message' => 'Masa berlaku voucher sudah berakhir.',
+            ], 422);
+        }
+
+        if (
+            $voucher->quota !== null &&
+            $voucher->used_count >= $voucher->quota
+        ) {
+            return response()->json([
+                'message' => 'Kuota voucher sudah habis.',
+            ], 422);
+        }
+
+        if ($subtotal < $voucher->min_purchase) {
+            return response()->json([
+                'message' => 'Minimal pembelian Rp ' .
+                    number_format($voucher->min_purchase, 0, ',', '.') .
+                    ' untuk menggunakan voucher ini.',
+            ], 422);
+        }
+
+        if ($voucher->discount_type === 'percentage') {
+            $discount = $subtotal * ($voucher->discount_value / 100);
+
+            if ($voucher->max_discount !== null) {
+                $discount = min($discount, (float) $voucher->max_discount);
+            }
+        } else {
+            $discount = (float) $voucher->discount_value;
+        }
+
+        // Diskon tidak boleh melebihi subtotal
+        $discount = min($discount, $subtotal);
+
+        return response()->json([
+            'message' => 'Voucher berhasil digunakan.',
+            'data' => [
+                'voucher' => $voucher,
+                'discount_amount' => round($discount, 2),
+            ],
+        ]);
+    }
 }
