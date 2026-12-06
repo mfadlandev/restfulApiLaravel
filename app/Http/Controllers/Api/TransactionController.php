@@ -381,7 +381,7 @@ class TransactionController extends Controller
         $grossAmount = (string) ($payload['gross_amount'] ?? '');
         $signature = (string) ($payload['signature_key'] ?? '');
 
-        $serverKey = config('services.midtrans.server_key');
+        $serverKey = config('services.midtrans.signature_key');
 
         if (!$serverKey) {
             Log::error('Midtrans Server Key tidak ditemukan di konfigurasi.');
