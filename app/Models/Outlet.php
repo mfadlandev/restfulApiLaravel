@@ -35,4 +35,9 @@ class Outlet extends Model
     {
         return $this->hasMany(Transaction::class, 'outlet_id');
     }
+
+    public function vouchers()
+    {
+        return $this->hasMany(Voucher::class);
+    }
 }

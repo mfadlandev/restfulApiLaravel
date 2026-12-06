@@ -49,4 +49,9 @@ class User extends Authenticatable
     {
         return in_array($this->role?->name, $roles);
     }
+
+    public function vouchers()
+    {
+        return $this->hasMany(Voucher::class, 'created_by');
+    }
 }
