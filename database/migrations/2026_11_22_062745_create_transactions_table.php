@@ -20,6 +20,10 @@ return new class extends Migration
 
             $table->string('invoice_number')->unique();
 
+            // Data pelanggan dan tipe pesanan
+            $table->string('customer_name')->nullable();
+            $table->string('order_type', 30)->default('Dine In');
+
             // Rincian harga transaksi
             $table->decimal('subtotal', 12, 2)->default(0);
             $table->decimal('discount_amount', 12, 2)->default(0);

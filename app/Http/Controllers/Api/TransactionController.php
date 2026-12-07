@@ -134,6 +134,8 @@ class TransactionController extends Controller
             'details.*.quantity' => 'required|integer|min:1',
             'voucher' => 'nullable|array',
             'voucher.code' => 'nullable|string|max:100',
+            'customer_name' => 'nullable|string|max:100',
+            'order_type' => 'required|in:Dine In,Take Away',
         ]);
 
         $outletId = $isAdminPusat
@@ -320,6 +322,9 @@ class TransactionController extends Controller
                 'discount_amount' => $discountAmount,
                 'voucher_code' => $voucher ? $voucher->code : null,
                 'total' => $total,
+
+                'customer_name' => $validated['customer_name'] ?? null,
+                'order_type' => $validated['order_type'],
 
                 'payment_method' => $validated['payment_method'],
                 'paid_amount' => $paidAmount,

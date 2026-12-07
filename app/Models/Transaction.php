@@ -14,6 +14,8 @@ class Transaction extends Model
         'outlet_id',
         'user_id',
         'invoice_number',
+        'customer_name',
+        'order_type',
         'subtotal',
         'discount_amount',
         'voucher_code',
@@ -34,19 +36,16 @@ class Transaction extends Model
         'change_amount' => 'decimal:2',
     ];
 
-    // Transaksi milik outlet
     public function outlet(): BelongsTo
     {
         return $this->belongsTo(Outlet::class, 'outlet_id');
     }
 
-    // User/kasir yang membuat transaksi
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id');
     }
 
-    // Detail produk dalam transaksi
     public function details(): HasMany
     {
         return $this->hasMany(
