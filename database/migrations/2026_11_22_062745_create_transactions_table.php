@@ -1,3 +1,4 @@
+
 <?php
 
 use Illuminate\Database\Migrations\Migration;
@@ -19,12 +20,15 @@ return new class extends Migration
 
             $table->string('invoice_number')->unique();
 
+            // Rincian harga transaksi
+            $table->decimal('subtotal', 12, 2)->default(0);
+            $table->decimal('discount_amount', 12, 2)->default(0);
+            $table->string('voucher_code')->nullable();
             $table->decimal('total', 12, 2);
 
+            // Pembayaran
             $table->string('payment_method', 50);
-
             $table->decimal('paid_amount', 12, 2)->default(0);
-
             $table->decimal('change_amount', 12, 2)->default(0);
 
             // Status pembayaran

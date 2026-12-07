@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\Transaction;
+use App\Models\Voucher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -115,6 +116,7 @@ class TransactionController extends Controller
     }
 
     // STORE: MEMBUAT TRANSAKSI
+
     public function store(Request $request)
     {
         $user = $request->user();
@@ -130,6 +132,8 @@ class TransactionController extends Controller
             'details' => 'required|array|min:1',
             'details.*.product_id' => 'required|exists:products,product_id',
             'details.*.quantity' => 'required|integer|min:1',
+            'voucher' => 'nullable|array',
+            'voucher.code' => 'nullable|string|max:100',
         ]);
 
         $outletId = $isAdminPusat
@@ -142,15 +146,20 @@ class TransactionController extends Controller
             ]);
         }
 
+        $voucherCode = strtoupper(trim(
+            data_get($validated, 'voucher.code', '')
+        ));
+
         return DB::transaction(function () use (
             $validated,
             $user,
-            $outletId
+            $outletId,
+            $voucherCode
         ) {
-            $total = 0;
+            $subtotal = 0;
             $detailsData = [];
 
-            // Periksa produk dan stok
+            // 1. HITUNG SUBTOTAL DARI DATABASE
             foreach ($validated['details'] as $item) {
                 $product = Product::where('product_id', $item['product_id'])
                     ->where('outlet_id', $outletId)
@@ -173,20 +182,115 @@ class TransactionController extends Controller
                     ]);
                 }
 
-                $subtotal = $product->price * $item['quantity'];
-                $total += $subtotal;
+                $lineSubtotal = round(
+                    (float) $product->price * $item['quantity'],
+                    2
+                );
+
+                $subtotal += $lineSubtotal;
 
                 $detailsData[] = [
                     'product' => $product,
                     'quantity' => $item['quantity'],
                     'price' => $product->price,
-                    'subtotal' => $subtotal,
+                    'subtotal' => $lineSubtotal,
                 ];
             }
 
+            $subtotal = round($subtotal, 2);
+
+            // 2. VALIDASI DAN HITUNG VOUCHER
+            $voucher = null;
+            $discountAmount = 0;
+
+            if ($voucherCode !== '') {
+                $voucher = Voucher::where('code', $voucherCode)
+                    ->where(function ($query) use ($outletId) {
+                        $query->whereNull('outlet_id')
+                            ->orWhere('outlet_id', $outletId);
+                    })
+                    ->lockForUpdate()
+                    ->first();
+
+                if (!$voucher) {
+                    throw ValidationException::withMessages([
+                        'voucher' => [
+                            'Voucher tidak ditemukan atau tidak berlaku untuk outlet ini.',
+                        ],
+                    ]);
+                }
+
+                if (!$voucher->is_active) {
+                    throw ValidationException::withMessages([
+                        'voucher' => ['Voucher sedang tidak aktif.'],
+                    ]);
+                }
+
+                if (
+                    $voucher->starts_at &&
+                    now()->lt($voucher->starts_at)
+                ) {
+                    throw ValidationException::withMessages([
+                        'voucher' => ['Voucher belum mulai berlaku.'],
+                    ]);
+                }
+
+                if (
+                    $voucher->ends_at &&
+                    now()->gt($voucher->ends_at)
+                ) {
+                    throw ValidationException::withMessages([
+                        'voucher' => ['Masa berlaku voucher sudah berakhir.'],
+                    ]);
+                }
+
+                if (
+                    $voucher->quota !== null &&
+                    $voucher->used_count >= $voucher->quota
+                ) {
+                    throw ValidationException::withMessages([
+                        'voucher' => ['Kuota voucher sudah habis.'],
+                    ]);
+                }
+
+                if ($subtotal < $voucher->min_purchase) {
+                    throw ValidationException::withMessages([
+                        'voucher' => [
+                            'Minimal pembelian untuk voucher ini adalah Rp' .
+                                number_format($voucher->min_purchase, 0, ',', '.') . '.',
+                        ],
+                    ]);
+                }
+
+                // Hitung diskon persentase atau nominal tetap
+                if ($voucher->discount_type === 'percentage') {
+                    $discountAmount = $subtotal *
+                        ((float) $voucher->discount_value / 100);
+
+                    // Batasi diskon maksimal jika ditentukan
+                    if ($voucher->max_discount !== null) {
+                        $discountAmount = min(
+                            $discountAmount,
+                            (float) $voucher->max_discount
+                        );
+                    }
+                } else {
+                    $discountAmount = (float) $voucher->discount_value;
+                }
+
+                // Diskon tidak boleh melebihi subtotal
+                $discountAmount = round(
+                    min($discountAmount, $subtotal),
+                    2
+                );
+            }
+
+            // 3. HITUNG TOTAL SETELAH DISKON
+            $total = round(max(0, $subtotal - $discountAmount), 2);
+
             $isQris = $validated['payment_method'] === 'qris';
 
-            // Cash wajib membayar sesuai total
+            // 4. VALIDASI PEMBAYARAN CASH
             if (!$isQris && $validated['paid_amount'] < $total) {
                 throw ValidationException::withMessages([
                     'paid_amount' => [
@@ -195,30 +299,38 @@ class TransactionController extends Controller
                 ]);
             }
 
-            // QRIS belum dibayar, jadi paid_amount masih 0
             $paidAmount = $isQris
                 ? 0
-                : $validated['paid_amount'];
+                : (float) $validated['paid_amount'];
 
             $changeAmount = $isQris
                 ? 0
-                : $paidAmount - $total;
+                : round($paidAmount - $total, 2);
 
             $invoiceNumber = 'TRX-' . now()->format('YmdHis')
                 . '-' . strtoupper(Str::random(5));
 
-            // Buat transaksi lokal
+            // 5. SIMPAN TRANSAKSI
             $transaction = Transaction::create([
                 'outlet_id' => $outletId,
                 'user_id' => $user->id,
                 'invoice_number' => $invoiceNumber,
+
+                'subtotal' => $subtotal,
+                'discount_amount' => $discountAmount,
+                'voucher_code' => $voucher ? $voucher->code : null,
                 'total' => $total,
+
                 'payment_method' => $validated['payment_method'],
                 'paid_amount' => $paidAmount,
                 'change_amount' => $changeAmount,
+
+                'transaction_status' => $isQris
+                    ? 'pending'
+                    : 'settlement',
             ]);
 
-            // Simpan detail transaksi dan reservasi stok
+            // 6. SIMPAN DETAIL DAN KURANGI STOK
             foreach ($detailsData as $item) {
                 $transaction->details()->create([
                     'product_id' => $item['product']->product_id,
@@ -227,15 +339,19 @@ class TransactionController extends Controller
                     'subtotal' => $item['subtotal'],
                 ]);
 
-                $item['product']->decrement('stock', $item['quantity']);
+                $item['product']->decrement(
+                    'stock',
+                    $item['quantity']
+                );
             }
 
-            // CASH: langsung lunas
-            if (!$isQris) {
-                $transaction->forceFill([
-                    'transaction_status' => 'settlement',
-                ])->save();
+            // 7. TAMBAH PEMAKAIAN VOUCHER
+            if ($voucher) {
+                $voucher->increment('used_count');
+            }
 
+            // 8. CASH: TRANSAKSI LANGSUNG LUNAS
+            if (!$isQris) {
                 return response()->json([
                     'message' => 'Transaksi cash berhasil dibuat.',
                     'data' => $transaction->load([
@@ -246,7 +362,7 @@ class TransactionController extends Controller
                 ], 201);
             }
 
-            // QRIS: buat pembayaran ke Midtrans
+            // 9. QRIS: BUAT PEMBAYARAN MIDTRANS
             $this->configureMidtrans();
 
             try {
@@ -270,27 +386,27 @@ class TransactionController extends Controller
 
                 $qrUrl = null;
 
-
-                $qrUrl = null;
-
-                // Prioritaskan generate-qr-code untuk QRIS Sandbox Simulator
+                // Prioritaskan generate-qr-code
                 foreach ($response['actions'] ?? [] as $action) {
-                    if ($action['name'] === 'generate-qr-code') {
+                    if (($action['name'] ?? '') === 'generate-qr-code') {
                         $qrUrl = $action['url'];
                         break;
                     }
                 }
 
-                // Fallback jika generate-qr-code tidak tersedia
+                // Fallback generate-qr-code-v2
                 if (!$qrUrl) {
                     foreach ($response['actions'] ?? [] as $action) {
-                        if ($action['name'] === 'generate-qr-code-v2') {
+                        if (($action['name'] ?? '') === 'generate-qr-code-v2') {
                             $qrUrl = $action['url'];
                             break;
                         }
                     }
                 }
 
+                if (!$qrUrl) {
+                    throw new \Exception('URL QRIS tidak ditemukan dari Midtrans.');
+                }
 
                 $transaction->forceFill([
                     'transaction_status' => 'pending',
@@ -312,7 +428,7 @@ class TransactionController extends Controller
                     ],
                 ], 201);
             } catch (\Throwable $e) {
-                // Jika pembuatan QRIS gagal, kembalikan stok
+                // Kembalikan stok jika pembuatan QRIS gagal
                 foreach ($detailsData as $item) {
                     $item['product']->increment(
                         'stock',
@@ -320,14 +436,15 @@ class TransactionController extends Controller
                     );
                 }
 
-                $transaction->delete();
-
+                // Exception akan membatalkan seluruh DB transaction,
+                // termasuk transaksi dan penambahan used_count voucher.
                 throw new \Exception(
                     'Gagal membuat pembayaran QRIS: ' . $e->getMessage()
                 );
             }
         });
     }
+
 
     // DESTROY: HAPUS TRANSAKSI
     public function destroy(Request $request, $id)
@@ -449,10 +566,25 @@ class TransactionController extends Controller
                     'transaction_status' => $status,
                 ])->save();
 
+                // Kembalikan stok
                 foreach ($lockedTransaction->details as $detail) {
                     if ($detail->product) {
-                        $detail->product->increment('stock', $detail->quantity);
+                        $detail->product->increment(
+                            'stock',
+                            $detail->quantity
+                        );
                     }
+                }
+
+                // Kembalikan kuota voucher
+                if ($lockedTransaction->voucher_code) {
+                    Voucher::where('code', $lockedTransaction->voucher_code)
+                        ->where(function ($query) use ($lockedTransaction) {
+                            $query->whereNull('outlet_id')
+                                ->orWhere('outlet_id', $lockedTransaction->outlet_id);
+                        })
+                        ->where('used_count', '>', 0)
+                        ->decrement('used_count');
                 }
             }
         });

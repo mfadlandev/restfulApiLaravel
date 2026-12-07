@@ -14,13 +14,21 @@ class Transaction extends Model
         'outlet_id',
         'user_id',
         'invoice_number',
+        'subtotal',
+        'discount_amount',
+        'voucher_code',
         'total',
         'payment_method',
         'paid_amount',
         'change_amount',
+        'transaction_status',
+        'midtrans_transaction_id',
+        'qr_url',
     ];
 
     protected $casts = [
+        'subtotal' => 'decimal:2',
+        'discount_amount' => 'decimal:2',
         'total' => 'decimal:2',
         'paid_amount' => 'decimal:2',
         'change_amount' => 'decimal:2',
