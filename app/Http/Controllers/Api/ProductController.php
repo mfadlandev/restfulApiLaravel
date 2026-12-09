@@ -32,8 +32,12 @@ class ProductController extends Controller
             $query->where('outlet_id', $request->outlet_id);
         }
 
-        // Filter kategori
-        if ($request->filled('category_id')) {
+        // Filter kategori berdasarkan nama
+        if ($request->filled('category_name')) {
+            $query->whereHas('category', function ($q) use ($request) {
+                $q->where('category', $request->category_name);
+            });
+        } elseif ($request->filled('category_id')) {
             $query->where('category_id', $request->category_id);
         }
 
