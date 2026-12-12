@@ -21,16 +21,26 @@ class VoucherController extends Controller
     public function index(Request $request)
     {
         $user = $request->user();
-        $query = Voucher::with(['outlet:id,name', 'creator:id,name']);
 
-        // Admin outlet hanya melihat voucher outlet sendiri
+        $query = Voucher::with([
+            'outlet:id,name',
+            'creator:id,name',
+        ]);
+
+        // Admin pusat melihat seluruh voucher.
+        // Admin outlet melihat voucher global dan voucher outlet sendiri.
         if (!$this->isAdminPusat($user)) {
-            $query->where('outlet_id', $user->outlet_id);
+            $query->where(function ($q) use ($user) {
+                $q->whereNull('outlet_id')
+                    ->orWhere('outlet_id', $user->outlet_id);
+            });
         }
+
+        $limit = min(max($request->integer('limit', 10), 1), 100);
 
         $vouchers = $query
             ->latest()
-            ->paginate($request->integer('limit', 10));
+            ->paginate($limit);
 
         return response()->json($vouchers);
     }
@@ -154,7 +164,11 @@ class VoucherController extends Controller
                 'required',
                 'numeric',
                 'gt:0',
-                'max:999999999999',
+                'max:' . (
+                    $request->input('discount_type', $voucher->discount_type) === 'percentage'
+                    ? 100
+                    : 999999999999
+                ),
             ],
             'max_discount' => ['sometimes', 'nullable', 'numeric', 'gt:0'],
             'min_purchase' => ['sometimes', 'nullable', 'numeric', 'min:0'],
@@ -169,6 +183,10 @@ class VoucherController extends Controller
         }
 
         $data = $request->validate($rules);
+
+        if (!$isAdminPusat) {
+            $data['outlet_id'] = $user->outlet_id;
+        }
 
         if (isset($data['code'])) {
             $data['code'] = strtoupper($data['code']);

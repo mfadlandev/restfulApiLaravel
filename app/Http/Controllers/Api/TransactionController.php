@@ -76,11 +76,27 @@ class TransactionController extends Controller
             $query->whereDate('created_at', '<=', $request->end_date);
         }
 
+        // HITUNG STATISTIK DARI SELURUH DATA SESUAI FILTER
+        $totalRevenue = (clone $query)
+            ->where('transaction_status', 'settlement')
+            ->sum('total');
+
+        $todayTransactions = (clone $query)
+            ->whereDate('created_at', today())
+            ->count();
+
+        // AMBIL DATA TRANSAKSI DENGAN PAGINATION
         $transactions = $query
             ->latest('created_at')
-            ->paginate($request->integer('limit', 10));
+            ->paginate($request->integer('limit', 8));
 
-        return response()->json($transactions);
+        // Tambahkan statistik tanpa mengubah struktur pagination
+        $response = $transactions->toArray();
+
+        $response['total_revenue'] = (float) $totalRevenue;
+        $response['today_transactions'] = $todayTransactions;
+
+        return response()->json($response);
     }
 
     // SHOW: DETAIL TRANSAKSI
