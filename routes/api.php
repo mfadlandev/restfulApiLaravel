@@ -29,10 +29,7 @@ Route::middleware(['auth:sanctum', 'role:admin_pusat'])
 Route::middleware(['auth:sanctum', 'role:admin_pusat'])
     ->apiResource('accounts', AccountController::class);
 
-Route::post(
-    '/midtrans/notification',
-    [TransactionController::class, 'notification']
-);
+Route::post('/midtrans/notification', [TransactionController::class, 'notification']);
 
 // PROTECTED ROUTES
 Route::middleware('auth:sanctum')->group(function () {
