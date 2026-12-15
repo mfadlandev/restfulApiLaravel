@@ -27,12 +27,20 @@ class VoucherController extends Controller
             'creator:id,name',
         ]);
 
-        // Admin pusat melihat seluruh voucher.
-        // Admin outlet melihat voucher global dan voucher outlet sendiri.
         if (!$this->isAdminPusat($user)) {
             $query->where(function ($q) use ($user) {
                 $q->whereNull('outlet_id')
                     ->orWhere('outlet_id', $user->outlet_id);
+            });
+        }
+
+        // Pencarian berdasarkan kode / nama
+        if ($request->filled('keyword')) {
+            $keyword = trim($request->keyword);
+
+            $query->where(function ($q) use ($keyword) {
+                $q->where('code', 'like', "%{$keyword}%")
+                    ->orWhere('name', 'like', "%{$keyword}%");
             });
         }
 
